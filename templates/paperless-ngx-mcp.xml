@@ -1,0 +1,135 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Paperless-NGX-MCP</Name>
+  <Repository>ghcr.io/paulmeier/paperless-ngx-mcp-container:latest</Repository>
+  <Registry>https://github.com/paulmeier/paperless-ngx-mcp-container/pkgs/container/paperless-ngx-mcp-container</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Shell>bash</Shell>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+
+  <Support>https://github.com/paulmeier/paperless-ngx-mcp-unraid/issues</Support>
+  <Project>https://github.com/paulmeier/paperless-ngx-mcp-container</Project>
+
+  <Category>Productivity: Tools:Utilities Network:Management</Category>
+
+  <Icon>https://raw.githubusercontent.com/paulmeier/paperless-ngx-mcp-unraid/main/icons/paperless-ngx-mcp.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/paulmeier/paperless-ngx-mcp-unraid/main/templates/paperless-ngx-mcp.xml</TemplateURL>
+
+  <!-- HEADLESS MCP SERVER, NO WEB UI -->
+  <!-- This container is an MCP endpoint, not a web app. MCP clients connect over
+       the streamable HTTP transport by POSTing to /mcp. There is deliberately no
+       <WebUI> button: the only route is POST /mcp, and opening it in a browser
+       (a GET) either hangs on the open server-to-client stream or returns a bare
+       protocol error, so it is not a useful page to click. Unlike some MCP images
+       this server exposes no separate liveness GET endpoint; the container's own
+       HEALTHCHECK is a raw TCP connect to the port. To confirm the server is up,
+       watch the container log or point your MCP client at http://[IP]:[PORT]/mcp . -->
+
+  <!-- TAILSCALE SUPPORT (Unraid 7 native Docker integration) -->
+  <!-- The MCP server is stateless, so on its own it has no persistent directory for
+       Unraid's built-in "Use Tailscale" toggle to store state in. Without one the
+       hook aborts with:
+         ERROR: Couldn't detect persistent Docker directory for .tailscale_state!
+       To fix that this template maps a small Appdata volume (below) purely so the
+       Tailscale machine key and node identity have somewhere to live that survives
+       container recreation and image updates. The upstream image already ships
+       ca-certificates, which the Unraid Tailscale hook needs to fetch its binary.
+       To enable: edit the container, switch to Advanced View, toggle "Use Tailscale"
+       on, set a hostname, Apply, then click the auth link shown in the container log. -->
+  <TailscaleStateDir>/appdata/.tailscale_state</TailscaleStateDir>
+
+  <Overview>Paperless-NGX MCP is a Model Context Protocol server that connects AI assistants and other MCP clients to your Paperless-NGX document archive. A client such as Claude can search your documents, read their content and metadata, and manage tags, correspondents, and document types through scoped tools instead of raw API calls. This container runs the server in streamable HTTP transport mode on port 3000 and serves the MCP endpoint at POST /mcp. It needs a reachable Paperless-NGX instance and a Paperless-NGX API token to authenticate. This is a headless server with no browsable web interface: point your MCP client at http://[UNRAID-IP]:3000/mcp . The image is maintained at paulmeier/paperless-ngx-mcp-container and wraps the upstream paperless-ngx-mcp project by cubinet-code.</Overview>
+
+  <Requires>A running Paperless-NGX instance that this container can reach over the network, plus a Paperless-NGX API token. Create the token in Paperless-NGX under Settings, then the user menu, then API Token. The token inherits the permissions of the Paperless user that owns it, so use an account scoped to only what you want the MCP server to be able to do. In the Paperless URL field use the Paperless host LAN IP or container name, not localhost, which inside the container points back at the MCP server itself.</Requires>
+
+  <ExtraSearchTerms>paperless paperless-ngx paperlessngx mcp model context protocol ai llm claude anthropic documents document management dms ocr archive search streamable http cubinet</ExtraSearchTerms>
+
+  <!-- ===================== PORTS ===================== -->
+  <Config Name="MCP Server Port"
+          Target="3000"
+          Default="3000"
+          Mode="tcp"
+          Type="Port"
+          Display="always"
+          Required="true"
+          Description="Host port mapped to the paperless-ngx-mcp server. MCP clients connect to http://[UNRAID-IP]:[this port]/mcp for the streamable HTTP transport. Change only the host side if 3000 is already taken on your server.">3000</Config>
+
+  <!-- ===================== REQUIRED VARIABLES ===================== -->
+  <Config Name="Paperless URL"
+          Target="PAPERLESS_URL"
+          Default="https://paperless.example.com"
+          Mode=""
+          Type="Variable"
+          Display="always"
+          Required="true"
+          Description="Full base URL of the Paperless-NGX instance the MCP server connects to, including scheme and port if non-standard. Example http://192.168.1.10:8000 or https://paperless.example.com . Do not use localhost or 127.0.0.1 here, because inside the container those refer to the MCP server itself, not your Paperless-NGX. If Paperless-NGX runs as another Docker container on this same Unraid host, use the Unraid host LAN IP with the published Paperless port, or put both containers on one custom Docker network and use the Paperless container name.">https://paperless.example.com</Config>
+
+  <Config Name="Paperless API Token"
+          Target="PAPERLESS_API_KEY"
+          Default=""
+          Mode=""
+          Type="Variable"
+          Display="always"
+          Required="true"
+          Mask="true"
+          Description="Paperless-NGX API token used to authenticate every request to Paperless. In Paperless-NGX open Settings, then the user menu, then API Token, create or copy a token, and paste it here. The token inherits the permissions of its owning Paperless user, so scope that user to least privilege. Treat it like a password.">
+  </Config>
+
+  <!-- ===================== OPTIONAL VARIABLES ===================== -->
+  <Config Name="Paperless Public URL"
+          Target="PAPERLESS_PUBLIC_URL"
+          Default=""
+          Mode=""
+          Type="Variable"
+          Display="advanced"
+          Required="false"
+          Description="Optional public-facing base URL used when the server builds shareable document links. Set this only if your Paperless-NGX is reached through a different external address than the Paperless URL above, for example behind a reverse proxy. Leave blank to fall back to the Paperless URL.">
+  </Config>
+
+  <Config Name="Timezone"
+          Target="TZ"
+          Default=""
+          Mode=""
+          Type="Variable"
+          Display="advanced"
+          Required="false"
+          Description="Container timezone, used for log timestamps. Example Europe/Madrid or America/New_York. Leave blank for UTC.">
+  </Config>
+
+  <!-- ===================== APPDATA (TAILSCALE STATE ONLY) ===================== -->
+  <!-- The MCP server writes nothing here. This mapping exists so the Tailscale
+       state directory declared above lives on a persistent volume. Safe to leave
+       as-is even if you never enable Tailscale. -->
+  <Config Name="Appdata (Tailscale state)"
+          Target="/appdata"
+          Default="/mnt/user/appdata/paperless-ngx-mcp"
+          Mode="rw"
+          Type="Path"
+          Display="advanced"
+          Required="false"
+          Description="Small writable folder used only to persist Tailscale state when you enable Unraid built-in Tailscale integration. The paperless-ngx-mcp server itself is stateless and stores nothing here. If you do not use Tailscale you can safely leave this at its default. Keeping it mapped lets the Use Tailscale toggle work without the Couldn't detect persistent Docker directory error.">/mnt/user/appdata/paperless-ngx-mcp</Config>
+
+  <Description>
+    Paperless-NGX MCP is a Model Context Protocol server that connects AI assistants and other MCP clients to your Paperless-NGX document archive. A client such as Claude can search your documents, read their content and metadata, and manage tags, correspondents, and document types through scoped tools instead of raw API calls.
+
+    WHAT YOU NEED
+    1. A running Paperless-NGX instance this container can reach over your network.
+    2. A Paperless-NGX API token. Create it in Paperless-NGX under Settings, then the user menu, then API Token. The token inherits the permissions of the Paperless user that owns it, so use an account scoped to only what you want the MCP server to be able to do.
+
+    CONFIGURE
+    Set Paperless URL to the full address of your Paperless-NGX, including scheme and port if non-standard, for example http://192.168.1.10:8000 . Do not use localhost or 127.0.0.1, because inside the container those refer to the MCP server itself. If Paperless-NGX is another Docker container on this same host, use the Unraid host LAN IP with the published Paperless port, or place both containers on one custom Docker network and use the Paperless container name. Paste your token into Paperless API Token and Apply.
+
+    CONNECTING A CLIENT
+    The container runs in streamable HTTP transport mode on port 3000. Point your MCP client at http://[UNRAID-IP]:3000/mcp and set the transport type to http. There is no browsable web interface, so this template intentionally has no WebUI button. With Claude Code you can register it in one line: claude mcp add --transport http paperless http://[UNRAID-IP]:3000/mcp
+
+    TAILSCALE
+    This template supports Unraid built-in Tailscale integration so the server can join your tailnet as its own device and be reached privately without opening any ports. Edit the container, switch to Advanced View, toggle Use Tailscale on, set a hostname, and Apply, then open the container log and click the authentication link. The template declares the Tailscale state directory inside the mapped Appdata volume so the machine identity survives updates and you avoid the Couldn't detect persistent Docker directory error. The image already ships ca-certificates, which the Unraid Tailscale hook needs.
+
+    SECURITY
+    The MCP server can do anything the API token allows, so give the token an owning Paperless user scoped to least privilege. The MCP endpoint has no authentication of its own, so keep it on your LAN or behind Tailscale rather than exposing it directly to the internet.
+
+    Image: https://github.com/paulmeier/paperless-ngx-mcp-container
+    Upstream server: https://github.com/cubinet-code/paperless-ngx-mcp
+  </Description>
+</Container>
